@@ -41,7 +41,7 @@ from google import genai
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 
-print("BLOG DISTROS LINUX - ROBÔ DE NOTÍCIAS 3.12 (Bloqueio de Imagens Específicas)")
+print("BLOG DISTROS LINUX - ROBÔ DE NOTÍCIAS 3.13 (Caixas de Código e Botão Copiar)")
 
 BLOGGER_BLOG_ID = os.environ["BLOGGER_BLOG_ID"]
 GOOGLE_CLIENT_ID = os.environ["GOOGLE_CLIENT_ID"]
@@ -111,32 +111,25 @@ BANNERS_CONFIG = [
 BANNERS_DIR = "bot/banners"
 
 # ===== LISTA NEGRA DE IMAGENS (NUNCA PUBLICAR) =====
-# Correspondência por substring normalizada (case-insensitive, sem query string).
 BLOCKED_IMAGE_PATTERNS = [
     "Linux_opengraph_square2-01.png",
     "assets.linuxtoday.com/uploads/2021/07/Linux_opengraph_square2-01",
 ]
 
 def _norm_img_key(u):
-    """Normaliza uma URL de imagem para comparação (remove query string, decodifica, minúsculas)."""
-    if not u:
-        return ""
+    if not u: return ""
     base = u.split("?")[0].split("#")[0].strip()
     try:
         from urllib.parse import unquote
         base = unquote(base)
-    except Exception:
-        pass
+    except Exception: pass
     return base.lower()
 
 def is_blocked_image(u):
-    """Retorna True se a URL estiver na lista negra de imagens."""
-    if not u:
-        return False
+    if not u: return False
     key = _norm_img_key(u)
     for pat in BLOCKED_IMAGE_PATTERNS:
-        if _norm_img_key(pat) in key:
-            return True
+        if _norm_img_key(pat) in key: return True
     return False
 
 LINUX_TERMS = (
@@ -172,8 +165,7 @@ def _tech_norm(value):
     return re.sub(r"\s+", " ", value.lower()).strip()
 
 def is_tech_related(article=None, generated=None, raw_text=""):
-    article = article or {}
-    generated = generated or {}
+    article = article or {}; generated = generated or {}
     parts = [article.get("title", ""), article.get("text", ""), generated.get("titulo", ""), generated.get("resumo", ""), generated.get("materia", ""), raw_text]
     combined = _tech_norm(" ".join(str(x or "") for x in parts))
     if not combined: return False
@@ -193,13 +185,11 @@ SHARE_DOMAINS = ("pinterest.","reddit.com/submit","facebook.com/sharer","twitter
 VIDEO_HOSTS = ("youtube.com/embed/","youtube.com/watch","youtube-nocookie.com/embed/","youtu.be/","player.vimeo.com","vimeo.com/video","facebook.com/plugins/video","web.facebook.com/plugins/video","instagram.com/p/","instagram.com/reel/","instagram.com/tv/","dailymotion.com/embed","twitch.tv/","streamable.com/e/","rumble.com/embed")
 
 s = requests.Session()
-s.headers.update({"User-Agent": "Mozilla/5.0 (compatible; BlogDistrosLinuxBot/3.12)"})
+s.headers.update({"User-Agent": "Mozilla/5.0 (compatible; BlogDistrosLinuxBot/3.13)"})
 
 gemini_calls = 0
 gemini_quota_hit = False
 _ai_config_logged = False
-
-# Variável global para controlar o banner na mesma execução (evita repetição)
 _next_banner_idx = None
 
 def normalize_url(u):
@@ -264,7 +254,6 @@ def article_date(x):
     return None
 
 def image_original(x):
-    """Extrai imagem OG principal, ignorando a lista negra."""
     for sel in ('meta[property="og:image"]','meta[property="og:image:secure_url"]','meta[name="twitter:image"]','meta[name="twitter:image:src"]','meta[itemprop="image"]'):
         n = x.select_one(sel)
         if n:
@@ -301,9 +290,7 @@ def videos(x):
 # ============== IMAGENS E BANNERS ==============
 
 def resolve_repo_image_url(relative_path):
-    """Constrói URL raw.githubusercontent.com de forma explícita e codificada."""
-    if not relative_path:
-        return ""
+    if not relative_path: return ""
     caminho_codificado = quote(relative_path, safe='/')
     return f"https://raw.githubusercontent.com/{GITHUB_USER}/{GITHUB_REPO}/{GITHUB_BRANCH}/{caminho_codificado}"
 
@@ -365,8 +352,7 @@ def pick_next_image_url(posts_count):
 
 def get_banner_index_by_post_count(api):
     total_posts = count_bot_posts(api)
-    if not BANNERS_CONFIG:
-        return 0
+    if not BANNERS_CONFIG: return 0
     return total_posts % len(BANNERS_CONFIG)
 
 def verify_banners_exist():
@@ -401,34 +387,27 @@ def get_all_existing_data(api):
     blog_urls, source_urls = set(), set()
     existing_posts = []
     token = None
-
     try:
         while True:
             kw = {"blogId": BLOGGER_BLOG_ID, "maxResults": 500, "fetchBodies": True}
             if token: kw["pageToken"] = token
             data = api.posts().list(**kw).execute()
-
             for post in data.get("items", []):
                 post_url = normalize_url(post.get("url",""))
                 if post_url: blog_urls.add(post_url)
-
                 content = post.get("content","") or ""
                 title = post.get("title","") or ""
-
                 for m in re.findall(r'href=["\'](https?://[^"\']+)["\']', content, flags=re.I):
                     source_urls.add(normalize_url(m))
                 for m in re.findall(r'BLOG_DISTROS_LINUX_SOURCE_URL:\s*(https?://[^\s]+?)\s*-->', content, flags=re.I):
                     source_urls.add(normalize_url(m))
-
                 clean = re.sub(r"\s+", " ", BeautifulSoup(content, "html.parser").get_text(" ", strip=True)).strip()
                 if clean and len(clean) > 100:
                     existing_posts.append({"title": title, "text": clean})
-
             token = data.get("nextPageToken")
             if not token: break
     except Exception as e:
         print("Erro ao consultar Blogger:", e)
-
     print(f"Posts existentes verificados: {len(existing_posts)}")
     return blog_urls, source_urls, existing_posts
 
@@ -455,7 +434,6 @@ def get_article(url):
 
     img = image_original(x) or ""
     if img and is_blocked_image(img):
-        # image_original já filtra, mas reforço defensivo
         print(f"⚠ Imagem bloqueada: {img}")
         img = ""
 
@@ -466,12 +444,9 @@ def get_article(url):
         if len(t) >= 35: paragraphs.append(t)
     text = "\n\n".join(paragraphs)
 
-    if len(text) < MIN_SOURCE_CHARS or len(paragraphs) < MIN_SOURCE_PARAGRAPHS:
-        return None
-
+    if len(text) < MIN_SOURCE_CHARS or len(paragraphs) < MIN_SOURCE_PARAGRAPHS: return None
     link_count = len(box.find_all("a"))
-    if len(text) < 1000 and link_count > len(paragraphs) * 4:
-        return None
+    if len(text) < 1000 and link_count > len(paragraphs) * 4: return None
 
     vv = videos(x)
     inline_imgs = [{"url": img, "after_paragraph": 2, "is_main": True}] if img else []
@@ -507,7 +482,6 @@ def links(source):
             if u not in seen: seen.add(u); out.append(u)
 
     rss_count = len(out)
-
     x = soup(source["url"])
     if x:
         for a in x.find_all("a", href=True):
@@ -683,7 +657,6 @@ def build_seo_payload(article, generated, final_image="", image_origin=""):
         seen.add(k); labels_final.append(l)
     labels_final = labels_final[:10]
 
-    # Reforço: se a imagem escolhida estiver na lista negra, remove
     image_url = final_image or article.get("image","")
     if is_blocked_image(image_url):
         print(f"⚠ Imagem bloqueada no SEO: {image_url}")
@@ -734,12 +707,58 @@ def _render_inline_image_html(img_url, alt_text):
             'box-shadow:0 4px 12px rgba(0,0,0,0.10);display:block;'
             'margin-left:auto;margin-right:auto;"></p>')
 
+# ============== NOVO: FORMATADOR DE CAIXAS DE CÓDIGO ==============
+def formatar_caixas_codigo(texto):
+    """Transforma blocos de comandos em caixas estilo terminal com botão de copiar."""
+    texto = str(texto or "")
+    
+    # Lista de comandos comuns para identificar linhas de código
+    prefixos = ('sudo ', 'apt ', 'apt-get ', 'yum ', 'dnf ', 'pacman ', 'snap ', 'git ', 'docker ', 'systemctl ', 'chmod ', 'chown ', 'mkdir ', 'cd ', 'ls ', 'cp ', 'mv ', 'rm ', 'nano ', 'vim ', 'echo ', 'export ', 'source ', 'curl ', 'wget ', 'pip ', 'npm ', 'node ', 'python ')
+    
+    linhas = texto.split('\n')
+    saida = []
+    bloco_codigo = []
+    
+    for linha in linhas:
+        l = linha.strip()
+        # Verifica se é um comando ou parte de um bloco
+        if l.startswith(prefixos) or (bloco_codigo and l.startswith(('-', '&&', '||')) and not l.endswith('.')):
+            bloco_codigo.append(linha)
+        else:
+            if bloco_codigo:
+                saida.append(renderizar_bloco_terminal(bloco_codigo))
+                bloco_codigo = []
+            saida.append(linha)
+    
+    if bloco_codigo:
+        saida.append(renderizar_bloco_terminal(bloco_codigo))
+        
+    return '\n'.join(saida)
+
+def renderizar_bloco_terminal(linhas):
+    """Cria o HTML do terminal com botão de copiar."""
+    comando_texto = '\n'.join([l.strip() for l in linhas if l.strip()])
+    # Escapa HTML para evitar quebras
+    comando_escapado = comando_texto.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;').replace('"', '&quot;')
+    
+    return f'''
+    <div style="margin: 20px 0; border-radius: 8px; overflow: hidden; border: 1px solid #3c4043; background-color: #1e1e1e; box-shadow: 0 4px 12px rgba(0,0,0,0.15);">
+        <div style="display: flex; justify-content: space-between; align-items: center; background-color: #2d2d2d; padding: 8px 15px; border-bottom: 1px solid #3c4043;">
+            <div style="display: flex; align-items: center; gap: 8px;">
+                <span style="font-size: 14px; font-weight: 600; color: #a0a0a0; font-family: 'Segoe UI', Arial, sans-serif;">Terminal</span>
+                <span style="font-size: 12px; color: #666; font-family: 'Courier New', monospace;">({len(linhas)} linhas)</span>
+            </div>
+            <button onclick="navigator.clipboard.writeText('{comando_escapado.replace("'", "\\'").replace(chr(10), "\\n")}').then(() => {{ this.innerText = 'Copiado!'; setTimeout(() => this.innerText = 'Copiar', 2000); }})" style="background-color: #3c4043; color: #fff; border: none; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 12px; font-family: 'Segoe UI', Arial, sans-serif; transition: background 0.2s;">Copiar</button>
+        </div>
+        <pre style="margin: 0; padding: 15px; overflow-x: auto; font-family: 'Fira Code', 'Courier New', monospace; font-size: 14px; color: #e0e0e0; line-height: 1.5; background-color: #1e1e1e; text-align: left;"><code>{comando_escapado}</code></pre>
+    </div>
+    '''
+
 def html(article, generated, final_image="", image_origin="", seo=None, banner_info=None):
     seo = seo or {}
     tb = seo.get("titulo_base") or generated.get("titulo","")
     st = tb.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace('"',"&quot;")
 
-    # Reforço: nunca usar imagem bloqueada como principal
     iu = final_image or article["image"]
     if is_blocked_image(iu):
         print(f"⚠ Imagem bloqueada (principal): {iu}")
@@ -754,7 +773,10 @@ def html(article, generated, final_image="", image_origin="", seo=None, banner_i
     if si:
         content.append(f'<p><img src="{si}" alt="{st}" title="{st}" width="1200" height="630" style="max-width:100%;height:auto;border-radius:12px;"></p>')
 
-    paras = [p.strip() for p in re.split(r"\n+", generated["materia"]) if p.strip()]
+    # Aplica a formatação de código na matéria gerada
+    materia_formatada = formatar_caixas_codigo(generated["materia"])
+    
+    paras = [p.strip() for p in re.split(r"\n+", materia_formatada) if p.strip()]
     imgs = list(article.get("inline_images") or [])[:1]
     imgs.sort(key=lambda x: x.get("after_paragraph", 9999))
     parts = []; idx = 0; total = len(paras)
@@ -763,10 +785,10 @@ def html(article, generated, final_image="", image_origin="", seo=None, banner_i
         try: t = int(t)
         except Exception: t = 9999
         t = max(0, min(t, total))
-        while idx < t: parts.append(f"<p>{paras[idx]}</p>"); idx += 1
+        while idx < t: parts.append(f"<p>{paras[idx]}</p>" if not paras[idx].startswith('<div') else paras[idx]); idx += 1
         r = _render_inline_image_html(im.get("url",""), tb)
         if r: parts.append(r)
-    while idx < total: parts.append(f"<p>{paras[idx]}</p>"); idx += 1
+    while idx < total: parts.append(f"<p>{paras[idx]}</p>" if not paras[idx].startswith('<div') else paras[idx]); idx += 1
     content.extend(parts)
     for vu in article["videos"]:
         content.append('<div style="margin:24px 0;"><div style="position:relative;width:100%;padding-bottom:56.25%;height:0;overflow:hidden;border-radius:12px;">'
@@ -799,7 +821,6 @@ def main():
     gen_client = genai.Client(api_key=GEMINI_API_KEY)
     api = blogger()
 
-    # Debug: verificar se todos os banners existem no repositório
     verify_banners_exist()
 
     old_blog_urls, old_source_urls, existing_posts = get_all_existing_data(api)
@@ -850,7 +871,6 @@ def main():
         if not final_image:
             final_image = "https://raw.githubusercontent.com/Cassinaojk/distroslinuxoficial/main/bot/imagens/Distribui%C3%A7%C3%B5es%20Linux%20(1).png"
 
-        # Reforço final: se a imagem escolhida for bloqueada, usa fallback seguro
         if is_blocked_image(final_image):
             print(f"⚠ Imagem bloqueada (final): {final_image} — substituindo pelo fallback seguro")
             final_image = "https://raw.githubusercontent.com/Cassinaojk/distroslinuxoficial/main/bot/imagens/Distribui%C3%A7%C3%B5es%20Linux%20(1).png"
@@ -893,5 +913,5 @@ def main():
     print(f"Ignoradas: {ignored}")
     print(f"Falhas: {failed}")
 
-print("VERSÃO 3.12 ATIVA: Bloqueio de Imagens Específicas | Banners Rotativos | Filtro Flexível | Gemini 3.5")
+print("VERSÃO 3.13 ATIVA: Caixas de Código e Botão Copiar | Banners Rotativos | Filtro Flexível | Gemini 3.5")
 main()
