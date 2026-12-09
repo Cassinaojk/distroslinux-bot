@@ -41,7 +41,7 @@ from google import genai
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 
-print("BLOG DISTROS LINUX - ROBÔ DE NOTÍCIAS 3.13 (Caixas de Código e Botão Copiar)")
+print("BLOG DISTROS LINUX - ROBÔ DE NOTÍCIAS 3.14 (Caixas de Código e Botão Copiar Corrigidos)")
 
 BLOGGER_BLOG_ID = os.environ["BLOGGER_BLOG_ID"]
 GOOGLE_CLIENT_ID = os.environ["GOOGLE_CLIENT_ID"]
@@ -185,7 +185,7 @@ SHARE_DOMAINS = ("pinterest.","reddit.com/submit","facebook.com/sharer","twitter
 VIDEO_HOSTS = ("youtube.com/embed/","youtube.com/watch","youtube-nocookie.com/embed/","youtu.be/","player.vimeo.com","vimeo.com/video","facebook.com/plugins/video","web.facebook.com/plugins/video","instagram.com/p/","instagram.com/reel/","instagram.com/tv/","dailymotion.com/embed","twitch.tv/","streamable.com/e/","rumble.com/embed")
 
 s = requests.Session()
-s.headers.update({"User-Agent": "Mozilla/5.0 (compatible; BlogDistrosLinuxBot/3.13)"})
+s.headers.update({"User-Agent": "Mozilla/5.0 (compatible; BlogDistrosLinuxBot/3.14)"})
 
 gemini_calls = 0
 gemini_quota_hit = False
@@ -573,6 +573,7 @@ REGRAS:
 4. Título novo e jornalístico; resumo de 2-3 frases.
 5. Não copie frases/parágrafos da fonte.
 6. Se for sobre assunto alheio a tecnologia, marque publicar=false.
+7. Se houver comandos de terminal (ex: sudo apt install), formate-os em linhas separadas usando blocos de código markdown (```bash ... ```).
 
 Retorne SOMENTE JSON válido:
 {{"publicar":true,"titulo":"...","resumo":"...","materia":"...","assunto_principal":"...","palavras_chave":["..."],"categoria_seo":"..."}}
@@ -712,7 +713,17 @@ def formatar_caixas_codigo(texto):
     """Transforma blocos de comandos em caixas estilo terminal com botão de copiar."""
     texto = str(texto or "")
     
-    # Lista de comandos comuns para identificar linhas de código
+    # Expressão regular para capturar blocos de código markdown ```bash ... ``` ou ``` ... ```
+    pattern = re.compile(r'```(?:bash|sh|shell|console|terminal)?\s*\n(.*?)\n```', re.DOTALL | re.IGNORECASE)
+    
+    # Se encontrar blocos de código markdown, substitui
+    if pattern.search(texto):
+        def replace_markdown(match):
+            return renderizar_bloco_terminal(match.group(1).split('\n'))
+        texto = pattern.sub(replace_markdown, texto)
+        return texto
+        
+    # Caso contrário, faz a detecção linha a linha
     prefixos = ('sudo ', 'apt ', 'apt-get ', 'yum ', 'dnf ', 'pacman ', 'snap ', 'git ', 'docker ', 'systemctl ', 'chmod ', 'chown ', 'mkdir ', 'cd ', 'ls ', 'cp ', 'mv ', 'rm ', 'nano ', 'vim ', 'echo ', 'export ', 'source ', 'curl ', 'wget ', 'pip ', 'npm ', 'node ', 'python ')
     
     linhas = texto.split('\n')
@@ -738,8 +749,12 @@ def formatar_caixas_codigo(texto):
 def renderizar_bloco_terminal(linhas):
     """Cria o HTML do terminal com botão de copiar."""
     comando_texto = '\n'.join([l.strip() for l in linhas if l.strip()])
-    # Escapa HTML para evitar quebras
+    
+    # Escapa HTML para evitar quebras no visual
     comando_escapado = comando_texto.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;').replace('"', '&quot;')
+    
+    # Prepara o texto para ser passado ao JavaScript com segurança (sem quebras de linha reais)
+    comando_js = json.dumps(comando_texto)
     
     return f'''
     <div style="margin: 20px 0; border-radius: 8px; overflow: hidden; border: 1px solid #3c4043; background-color: #1e1e1e; box-shadow: 0 4px 12px rgba(0,0,0,0.15);">
@@ -748,7 +763,7 @@ def renderizar_bloco_terminal(linhas):
                 <span style="font-size: 14px; font-weight: 600; color: #a0a0a0; font-family: 'Segoe UI', Arial, sans-serif;">Terminal</span>
                 <span style="font-size: 12px; color: #666; font-family: 'Courier New', monospace;">({len(linhas)} linhas)</span>
             </div>
-            <button onclick="navigator.clipboard.writeText('{comando_escapado.replace("'", "\\'").replace(chr(10), "\\n")}').then(() => {{ this.innerText = 'Copiado!'; setTimeout(() => this.innerText = 'Copiar', 2000); }})" style="background-color: #3c4043; color: #fff; border: none; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 12px; font-family: 'Segoe UI', Arial, sans-serif; transition: background 0.2s;">Copiar</button>
+            <button onclick='navigator.clipboard.writeText({comando_js}).then(() => {{ this.innerText = "Copiado!"; setTimeout(() => this.innerText = "Copiar", 2000); }})' style="background-color: #3c4043; color: #fff; border: none; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 12px; font-family: 'Segoe UI', Arial, sans-serif; transition: background 0.2s;">Copiar</button>
         </div>
         <pre style="margin: 0; padding: 15px; overflow-x: auto; font-family: 'Fira Code', 'Courier New', monospace; font-size: 14px; color: #e0e0e0; line-height: 1.5; background-color: #1e1e1e; text-align: left;"><code>{comando_escapado}</code></pre>
     </div>
@@ -776,20 +791,39 @@ def html(article, generated, final_image="", image_origin="", seo=None, banner_i
     # Aplica a formatação de código na matéria gerada
     materia_formatada = formatar_caixas_codigo(generated["materia"])
     
-    paras = [p.strip() for p in re.split(r"\n+", materia_formatada) if p.strip()]
+    # Separa a matéria em parágrafos, mas mantém as divs de código intactas
+    partes = [p.strip() for p in re.split(r'\n{2,}', materia_formatada) if p.strip()]
+    
     imgs = list(article.get("inline_images") or [])[:1]
     imgs.sort(key=lambda x: x.get("after_paragraph", 9999))
-    parts = []; idx = 0; total = len(paras)
+    
+    partes_finais = []
+    idx = 0
+    total = len(partes)
+    
     for im in imgs:
         t = im.get("after_paragraph", 9999)
         try: t = int(t)
         except Exception: t = 9999
         t = max(0, min(t, total))
-        while idx < t: parts.append(f"<p>{paras[idx]}</p>" if not paras[idx].startswith('<div') else paras[idx]); idx += 1
+        while idx < t:
+            if partes[idx].startswith('<div'):
+                partes_finais.append(partes[idx])
+            else:
+                partes_finais.append(f"<p>{partes[idx]}</p>")
+            idx += 1
         r = _render_inline_image_html(im.get("url",""), tb)
-        if r: parts.append(r)
-    while idx < total: parts.append(f"<p>{paras[idx]}</p>" if not paras[idx].startswith('<div') else paras[idx]); idx += 1
-    content.extend(parts)
+        if r: partes_finais.append(r)
+        
+    while idx < total:
+        if partes[idx].startswith('<div'):
+            partes_finais.append(partes[idx])
+        else:
+            partes_finais.append(f"<p>{partes[idx]}</p>")
+        idx += 1
+        
+    content.extend(partes_finais)
+    
     for vu in article["videos"]:
         content.append('<div style="margin:24px 0;"><div style="position:relative;width:100%;padding-bottom:56.25%;height:0;overflow:hidden;border-radius:12px;">'
                        f'<iframe src="{vu}" style="position:absolute;top:0;left:0;width:100%;height:100%;border:0;" frameborder="0" allowfullscreen loading="lazy"></iframe>'
@@ -913,5 +947,5 @@ def main():
     print(f"Ignoradas: {ignored}")
     print(f"Falhas: {failed}")
 
-print("VERSÃO 3.13 ATIVA: Caixas de Código e Botão Copiar | Banners Rotativos | Filtro Flexível | Gemini 3.5")
+print("VERSÃO 3.14 ATIVA: Caixas de Código e Botão Copiar Corrigidos | Banners Rotativos | Filtro Flexível | Gemini 3.5")
 main()
