@@ -41,7 +41,7 @@ from google import genai
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 
-print("BLOG DISTROS LINUX - ROBÔ DE NOTÍCIAS 3.14 (Caixas de Código e Botão Copiar Corrigidos)")
+print("BLOG DISTROS LINUX - ROBÔ DE NOTÍCIAS 3.15 (Correção de Espaçamento no Título)")
 
 BLOGGER_BLOG_ID = os.environ["BLOGGER_BLOG_ID"]
 GOOGLE_CLIENT_ID = os.environ["GOOGLE_CLIENT_ID"]
@@ -185,7 +185,7 @@ SHARE_DOMAINS = ("pinterest.","reddit.com/submit","facebook.com/sharer","twitter
 VIDEO_HOSTS = ("youtube.com/embed/","youtube.com/watch","youtube-nocookie.com/embed/","youtu.be/","player.vimeo.com","vimeo.com/video","facebook.com/plugins/video","web.facebook.com/plugins/video","instagram.com/p/","instagram.com/reel/","instagram.com/tv/","dailymotion.com/embed","twitch.tv/","streamable.com/e/","rumble.com/embed")
 
 s = requests.Session()
-s.headers.update({"User-Agent": "Mozilla/5.0 (compatible; BlogDistrosLinuxBot/3.14)"})
+s.headers.update({"User-Agent": "Mozilla/5.0 (compatible; BlogDistrosLinuxBot/3.15)"})
 
 gemini_calls = 0
 gemini_quota_hit = False
@@ -633,8 +633,18 @@ def build_seo_payload(article, generated, final_image="", image_origin=""):
     assunto = str(generated.get("assunto_principal","")).strip()
     cat = str(generated.get("categoria_seo","")).strip()
     palavras = list(generated.get("palavras_chave", []) or [])
+    
+    # --- CORREÇÃO DO ESPAÇAMENTO DO TÍTULO ---
     title = tb
-    if SEO_TITLE_SUFFIX and not title.lower().endswith(SEO_TITLE_SUFFIX.lower()): title = f"{tb}{SEO_TITLE_SUFFIX}"
+    if SEO_TITLE_SUFFIX:
+        suffix_clean = SEO_TITLE_SUFFIX.lstrip()
+        if not title.lower().endswith(suffix_clean.lower()):
+            if title.endswith("|"):
+                title = f"{title} {suffix_clean}"
+            else:
+                title = f"{title} {SEO_TITLE_SUFFIX}"
+    # ----------------------------------------
+
     description = _truncate(resumo or re.sub(r"\s+", " ", BeautifulSoup(materia, "html.parser").get_text(" ", strip=True))[:SEO_DESCRIPTION_MAX], SEO_DESCRIPTION_MAX)
     kw = []
     if assunto: kw.append(assunto)
@@ -708,7 +718,7 @@ def _render_inline_image_html(img_url, alt_text):
             'box-shadow:0 4px 12px rgba(0,0,0,0.10);display:block;'
             'margin-left:auto;margin-right:auto;"></p>')
 
-# ============== NOVO: FORMATADOR DE CAIXAS DE CÓDIGO ==============
+# ============== FORMATADOR DE CAIXAS DE CÓDIGO ==============
 def formatar_caixas_codigo(texto):
     """Transforma blocos de comandos em caixas estilo terminal com botão de copiar."""
     texto = str(texto or "")
@@ -947,5 +957,5 @@ def main():
     print(f"Ignoradas: {ignored}")
     print(f"Falhas: {failed}")
 
-print("VERSÃO 3.14 ATIVA: Caixas de Código e Botão Copiar Corrigidos | Banners Rotativos | Filtro Flexível | Gemini 3.5")
+print("VERSÃO 3.15 ATIVA: Correção de Espaçamento no Título | Caixas de Código | Banners Rotativos | Gemini 3.5")
 main()
